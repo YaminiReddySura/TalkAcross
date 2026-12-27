@@ -376,7 +376,82 @@ _SCRIPT_RANGES = {
 }
 _CODE_TO_LANG_NAME = {info["code"]: name for name, info in LANGUAGES.items()}
 
+# ------------------------------------------------------------------
+# GEMINI AI TRANSLATION
+# ------------------------------------------------------------------
+GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "").strip()
+GEMINI_MODEL = "gemini-3.5-flash-lite"
+GEMINI_TIMEOUT = 30
 
+
+def _translate_chunk_gemini(
+    chunk: str,
+    source_name: str,
+    target_name: str,
+    auto_detect: bool = False,
+) -> str:
+    """Translate text using the Gemini API."""
+
+    if not GEMINI_API_KEY:
+        raise RuntimeError("GEMINI_API_KEY is not configured.")
+
+    source_instruction = (
+        "Automatically identify the input language"
+        if auto_detect
+        else f"The source language is {source_name}"
+    )
+
+    prompt = f"""
+You are a professional language translator.
+
+{source_instruction}.
+Translate the following text into {target_name}.
+
+Rules:
+- Return only the translated text.
+- Do not explain anything.
+- Preserve the original meaning.
+- Preserve paragraph breaks.
+- Use natural, grammatically correct language.
+- Do not add extra information.
+
+Text:
+{chunk}
+"""
+
+    response = requests.post(
+        f"https://generativelanguage.googleapis.com/v1beta/models/{GEMINI_MODEL}:generateContent",
+        headers={
+            "Content-Type": "application/json",
+            "x-goog-api-key": GEMINI_API_KEY,
+        },
+        json={
+            "contents": [
+                {
+                    "parts": [
+                        {"text": prompt}
+                    ]
+                }
+            ],
+            "generationConfig": {
+                "temperature": 0.1
+            }
+        },
+        timeout=GEMINI_TIMEOUT,
+    )
+
+    response.raise_for_status()
+
+    data = response.json()
+
+    translated = (
+        data["candidates"][0]["content"]["parts"][0]["text"].strip()
+    )
+
+    if not translated:
+        raise RuntimeError("Gemini returned an empty translation.")
+
+    return translated
 def _detect_dominant_script(text: str) -> str | None:
     """Return the language code whose script accounts for the most letters in text."""
     counts: dict[str, int] = {}
@@ -558,7 +633,25 @@ def _translate_chunk_with_fallback(
     cached = _cache_get(effective_google_source, target_code, chunk)
     if cached is not None:
         return cached["text"], cached["provider"], True
+    # Tier 1: Gemini AI
+    try:
+        translated = _translate_chunk_gemini(
+            chunk,
+            source_name,
+            target_name,
+            auto_detect=(google_source_override == "auto"),
+        )
 
+        translated_script = _detect_dominant_script(translated)
+
+        if translated_script is None or translated_script == target_code:
+            _cache_set(effective_google_source, target_code, chunk, translated, "gemini")
+            return translated, "gemini", False
+
+        logger.warning("Gemini returned an unexpected language. Trying fallback providers.")
+
+    except Exception as exc:
+        logger.warning("Gemini failed (%s); trying fallback providers.", exc)
     cooldown = _google_cooldown_remaining()
     google_error: Exception | None = None
 
