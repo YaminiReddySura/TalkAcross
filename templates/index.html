@@ -1,0 +1,325 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+
+  <title>LANGUAGE TRANSLATOR</title>
+
+  <style>
+    :root {
+      --mint: #c5f2df;
+      --lavender: #e4dcff;
+      --powder: #cce6ff;
+      --peach: #ffe3d3;
+      --ink: #242b3d;
+      --muted: #5a647d;
+      --glass-bg: rgba(255, 255, 255, 0.72);
+      --glass-border: rgba(255, 255, 255, 0.88);
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      position: relative;
+      overflow-x: hidden;
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 32px 18px;
+      font-family: "Plus Jakarta Sans", "Segoe UI", system-ui, -apple-system, sans-serif;
+      color: var(--ink);
+      background: linear-gradient(125deg, var(--powder) 0%, var(--lavender) 32%, var(--peach) 66%, var(--mint) 100%);
+      background-size: 260% 260%;
+      animation: dreamFlow 18s ease-in-out infinite;
+      transition: opacity 0.25s ease;
+    }
+
+    /* Floating pastel glow orbs */
+    body::before,
+    body::after {
+      content: "";
+      position: fixed;
+      border-radius: 50%;
+      pointer-events: none;
+      z-index: 0;
+      filter: blur(55px);
+      opacity: 0.75;
+    }
+
+    body::before {
+      width: 340px;
+      height: 340px;
+      top: -80px;
+      left: -60px;
+      background: radial-gradient(circle, rgba(167, 243, 208, 0.85), rgba(191, 219, 254, 0.25) 70%, transparent);
+      animation: floatOrbA 14s ease-in-out infinite alternate;
+    }
+
+    body::after {
+      width: 380px;
+      height: 380px;
+      right: -80px;
+      bottom: -90px;
+      background: radial-gradient(circle, rgba(254, 215, 170, 0.8), rgba(221, 214, 254, 0.35) 70%, transparent);
+      animation: floatOrbB 16s ease-in-out infinite alternate;
+    }
+
+    body.leaving {
+      opacity: 0;
+    }
+
+    .home-card {
+      position: relative;
+      z-index: 1;
+      width: 100%;
+      max-width: 470px;
+      padding: 46px 38px 42px;
+      border-radius: 30px;
+      background: var(--glass-bg);
+      backdrop-filter: blur(18px) saturate(135%);
+      -webkit-backdrop-filter: blur(18px) saturate(135%);
+      border: 1.5px solid var(--glass-border);
+      box-shadow:
+        0 24px 60px rgba(79, 93, 140, 0.14),
+        0 8px 24px rgba(167, 243, 208, 0.18),
+        inset 0 1px 0 rgba(255, 255, 255, 0.9);
+      text-align: center;
+      animation: glassEntrance 0.65s cubic-bezier(0.22, 1, 0.36, 1) both;
+    }
+
+    .title {
+      font-size: 1.95rem;
+      font-weight: 800;
+      letter-spacing: 0.08em;
+      line-height: 1.25;
+      margin-bottom: 34px;
+      background: linear-gradient(135deg, #4353a8 0%, #6d5cae 50%, #2a8577 100%);
+      -webkit-background-clip: text;
+      background-clip: text;
+      color: transparent;
+      text-shadow: 0 10px 28px rgba(109, 92, 174, 0.12);
+    }
+
+    .button-list {
+      display: flex;
+      flex-direction: column;
+      gap: 15px;
+    }
+
+    .mode-link {
+      position: relative;
+      overflow: hidden;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      width: 100%;
+      padding: 17px 24px;
+      border-radius: 18px;
+      text-decoration: none;
+      font-size: 1.06rem;
+      font-weight: 650;
+      letter-spacing: 0.01em;
+      color: #ffffff;
+      border: 1px solid rgba(255, 255, 255, 0.45);
+      box-shadow:
+        0 10px 24px rgba(93, 108, 168, 0.18),
+        inset 0 1px 0 rgba(255, 255, 255, 0.35);
+      transition: transform 0.26s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.26s ease, filter 0.26s ease;
+      animation: fadeUp 0.55s cubic-bezier(0.22, 1, 0.36, 1) both;
+    }
+
+    .mode-link::before {
+      content: "";
+      position: absolute;
+      inset: 0;
+      background: linear-gradient(120deg, transparent 20%, rgba(255, 255, 255, 0.28) 50%, transparent 80%);
+      transform: translateX(-120%);
+      transition: transform 0.6s ease;
+    }
+
+    .mode-link:hover::before {
+      transform: translateX(120%);
+    }
+
+    .mode-link:nth-child(1) {
+      background: linear-gradient(135deg, #6b8cff 0%, #8f7cf6 100%);
+      animation-delay: 0.08s;
+    }
+
+    .mode-link:nth-child(2) {
+      background: linear-gradient(135deg, #4db8a9 0%, #5c9ef0 100%);
+      animation-delay: 0.16s;
+    }
+
+    .mode-link:nth-child(3) {
+      background: linear-gradient(135deg, #8b7af0 0%, #b784e8 100%);
+      animation-delay: 0.24s;
+    }
+
+    .mode-link:nth-child(4) {
+      background: linear-gradient(135deg, #4aa892 0%, #f09579 100%);
+      animation-delay: 0.32s;
+    }
+
+    .mode-link:hover {
+      transform: translateY(-4px) scale(1.01);
+      box-shadow:
+        0 16px 32px rgba(79, 93, 140, 0.24),
+        0 0 20px rgba(196, 181, 253, 0.45);
+      filter: brightness(1.03);
+    }
+
+    .mode-link:active {
+      transform: translateY(-1px) scale(0.985);
+    }
+
+    .mode-link:focus-visible {
+      outline: 3px solid #6366f1;
+      outline-offset: 3px;
+    }
+
+    @keyframes dreamFlow {
+      0%, 100% {
+        background-position: 0% 50%;
+      }
+      50% {
+        background-position: 100% 50%;
+      }
+    }
+
+    @keyframes floatOrbA {
+      0% {
+        transform: translate(0, 0) scale(1);
+      }
+      100% {
+        transform: translate(45px, 35px) scale(1.12);
+      }
+    }
+
+    @keyframes floatOrbB {
+      0% {
+        transform: translate(0, 0) scale(1);
+      }
+      100% {
+        transform: translate(-50px, -35px) scale(1.1);
+      }
+    }
+
+    @keyframes glassEntrance {
+      from {
+        opacity: 0;
+        transform: translateY(20px) scale(0.97);
+      }
+      to {
+        opacity: 1;
+        transform: translateY(0) scale(1);
+      }
+    }
+
+    @keyframes fadeUp {
+      from {
+        opacity: 0;
+        transform: translateY(16px);
+      }
+      to {
+        opacity: 1;
+        transform: translateY(0);
+      }
+    }
+
+    @media (max-width: 480px) {
+      .home-card {
+        padding: 36px 22px 32px;
+        border-radius: 24px;
+      }
+
+      .title {
+        font-size: 1.52rem;
+        margin-bottom: 26px;
+      }
+
+      .mode-link {
+        padding: 15px 18px;
+        font-size: 1rem;
+        border-radius: 15px;
+      }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      body,
+      body::before,
+      body::after,
+      .home-card,
+      .mode-link,
+      .mode-link::before {
+        animation: none;
+        transition: none;
+      }
+    }
+  </style>
+</head>
+
+<body>
+
+  <main class="home-card">
+
+    <h1 class="title">LANGUAGE TRANSLATOR</h1>
+
+    <nav class="button-list" aria-label="Choose a translation mode">
+
+      {% for key, mode in modes.items() %}
+
+        <a href="{{ url_for('translator_page', mode=key) }}"
+           class="mode-link">
+
+          {{ mode.title }}
+
+        </a>
+
+      {% endfor %}
+
+    </nav>
+
+  </main>
+
+  <script>
+    document.querySelectorAll(".mode-link").forEach((link) => {
+
+      link.addEventListener("click", (event) => {
+
+        if (
+          event.metaKey ||
+          event.ctrlKey ||
+          event.shiftKey ||
+          event.altKey
+        ) return;
+
+        event.preventDefault();
+
+        const targetUrl = link.href;
+
+        document.body.classList.add("leaving");
+
+        setTimeout(() => {
+          window.location.href = targetUrl;
+        }, 180);
+
+      });
+
+    });
+
+    // Restore the homepage when returning with browser Back
+    window.addEventListener("pageshow", () => {
+      document.body.classList.remove("leaving");
+      document.body.style.opacity = "1";
+    });
+  </script>
+
+</body>
+</html>

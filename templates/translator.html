@@ -1,0 +1,1032 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>{{ mode.title }} - LANGUAGE TRANSLATOR</title>
+  <style>
+    :root {
+      --mint: #c5f2df;
+      --lavender: #e4dcff;
+      --powder: #cce6ff;
+      --peach: #ffe3d3;
+      --ink: #242b3d;
+      --muted: #5a647d;
+      --glass-bg: rgba(255, 255, 255, 0.74);
+      --glass-border: rgba(255, 255, 255, 0.9);
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      position: relative;
+      overflow-x: hidden;
+      min-height: 100vh;
+      padding: 30px 18px 44px;
+      font-family: "Plus Jakarta Sans", "Segoe UI", system-ui, -apple-system, sans-serif;
+      color: var(--ink);
+      background: linear-gradient(125deg, var(--powder) 0%, var(--lavender) 32%, var(--peach) 66%, var(--mint) 100%);
+      background-size: 260% 260%;
+      animation: dreamFlow 18s ease-in-out infinite;
+      transition: opacity 0.22s ease;
+    }
+
+    /* Floating pastel glow orbs */
+    body::before,
+    body::after {
+      content: "";
+      position: fixed;
+      border-radius: 50%;
+      pointer-events: none;
+      z-index: 0;
+      filter: blur(60px);
+      opacity: 0.72;
+    }
+
+    body::before {
+      width: 360px;
+      height: 360px;
+      top: -90px;
+      left: -70px;
+      background: radial-gradient(circle, rgba(167, 243, 208, 0.85), rgba(191, 219, 254, 0.25) 70%, transparent);
+      animation: floatOrbA 15s ease-in-out infinite alternate;
+    }
+
+    body::after {
+      width: 400px;
+      height: 400px;
+      right: -90px;
+      bottom: -90px;
+      background: radial-gradient(circle, rgba(254, 215, 170, 0.8), rgba(221, 214, 254, 0.35) 70%, transparent);
+      animation: floatOrbB 17s ease-in-out infinite alternate;
+    }
+
+    body.leaving {
+      opacity: 0;
+    }
+
+    .container {
+      position: relative;
+      z-index: 1;
+      max-width: 1040px;
+      margin: 0 auto;
+      animation: glassEntrance 0.55s cubic-bezier(0.22, 1, 0.36, 1) both;
+    }
+
+    .top-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+      margin-bottom: 20px;
+      flex-wrap: wrap;
+    }
+
+    .back-link {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 10px 18px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.78);
+      backdrop-filter: blur(12px);
+      border: 1.5px solid rgba(255, 255, 255, 0.92);
+      color: var(--ink);
+      text-decoration: none;
+      font-size: 0.92rem;
+      font-weight: 600;
+      box-shadow: 0 8px 20px rgba(79, 93, 140, 0.1);
+      transition: transform 0.22s ease, background-color 0.22s ease, box-shadow 0.22s ease;
+    }
+
+    .back-link:hover {
+      background: rgba(255, 255, 255, 0.96);
+      transform: translateX(-3px);
+      box-shadow: 0 12px 24px rgba(79, 93, 140, 0.16);
+    }
+
+    .heading-group {
+      text-align: right;
+    }
+
+    .page-title {
+      font-size: 1.65rem;
+      font-weight: 800;
+      letter-spacing: 0.02em;
+      background: linear-gradient(135deg, #4353a8 0%, #6d5cae 50%, #2a8577 100%);
+      -webkit-background-clip: text;
+      background-clip: text;
+      color: transparent;
+    }
+
+    .page-subtitle {
+      font-size: 0.92rem;
+      color: var(--muted);
+      margin-top: 3px;
+    }
+
+    /* Frosted glass workspace card */
+    .workspace-card {
+      background: var(--glass-bg);
+      backdrop-filter: blur(18px) saturate(135%);
+      -webkit-backdrop-filter: blur(18px) saturate(135%);
+      border: 1.5px solid var(--glass-border);
+      border-radius: 28px;
+      padding: 30px;
+      box-shadow:
+        0 26px 56px rgba(79, 93, 140, 0.14),
+        0 8px 24px rgba(167, 243, 208, 0.18),
+        inset 0 1px 0 rgba(255, 255, 255, 0.92);
+    }
+
+    .split-panels {
+      display: grid;
+      grid-template-columns: 1fr auto 1fr;
+      gap: 24px;
+      align-items: stretch;
+    }
+
+    .panel {
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+      min-width: 0;
+      padding: 18px;
+      border-radius: 22px;
+      background: rgba(255, 255, 255, 0.56);
+      border: 1px solid rgba(255, 255, 255, 0.85);
+      box-shadow: 0 10px 26px rgba(93, 108, 168, 0.06);
+      transition: box-shadow 0.25s ease, transform 0.25s ease;
+    }
+
+    .panel:hover {
+      box-shadow: 0 14px 32px rgba(93, 108, 168, 0.1);
+    }
+
+    .panel-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+
+    .panel-tag {
+      display: inline-flex;
+      align-items: center;
+      padding: 4px 12px;
+      border-radius: 999px;
+      font-size: 0.74rem;
+      font-weight: 800;
+      letter-spacing: 0.09em;
+      text-transform: uppercase;
+      color: #1f7a6c;
+      background: rgba(197, 242, 223, 0.7);
+      border: 1px solid rgba(167, 243, 208, 0.9);
+    }
+
+    .panel.input-panel .panel-tag {
+      color: #4f46a5;
+      background: rgba(228, 220, 255, 0.72);
+      border: 1px solid rgba(196, 181, 253, 0.85);
+    }
+
+    /* Vertical pastel divider between Input and Output */
+    .divider {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 12px;
+      position: relative;
+      padding: 0 2px;
+    }
+
+    .divider::before,
+    .divider::after {
+      content: "";
+      width: 2px;
+      flex: 1;
+      border-radius: 999px;
+      background: linear-gradient(180deg, rgba(196, 181, 253, 0.15), rgba(139, 122, 240, 0.55), rgba(77, 184, 169, 0.55), rgba(196, 181, 253, 0.15));
+    }
+
+    .swap-btn {
+      width: 44px;
+      height: 44px;
+      border-radius: 999px;
+      border: 1.5px solid rgba(255, 255, 255, 0.95);
+      background: linear-gradient(135deg, rgba(255, 255, 255, 0.95), rgba(228, 220, 255, 0.75));
+      color: #4353a8;
+      font-size: 1.08rem;
+      font-weight: 700;
+      cursor: pointer;
+      box-shadow: 0 8px 20px rgba(79, 93, 140, 0.14);
+      transition: transform 0.32s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.25s ease;
+    }
+
+    .swap-btn:hover {
+      box-shadow: 0 10px 24px rgba(139, 122, 240, 0.28);
+      transform: rotate(180deg) scale(1.06);
+    }
+
+    .field {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    label {
+      font-size: 0.84rem;
+      font-weight: 650;
+      color: var(--muted);
+    }
+
+    select,
+    textarea {
+      width: 100%;
+      border: 1.5px solid rgba(196, 206, 232, 0.85);
+      border-radius: 15px;
+      padding: 12px 14px;
+      font-size: 0.98rem;
+      font-family: inherit;
+      color: var(--ink);
+      background: rgba(255, 255, 255, 0.86);
+      box-shadow: inset 0 1px 2px rgba(79, 93, 140, 0.04);
+      transition: border-color 0.22s ease, box-shadow 0.22s ease, background-color 0.22s ease;
+    }
+
+    select:hover,
+    textarea:hover {
+      border-color: rgba(143, 124, 246, 0.65);
+    }
+
+    select:focus,
+    textarea:focus {
+      outline: none;
+      background: #ffffff;
+      border-color: #7c6ee6;
+      box-shadow:
+        0 0 0 4px rgba(167, 155, 249, 0.24),
+        0 8px 20px rgba(124, 110, 230, 0.12);
+    }
+
+    textarea {
+      flex: 1;
+      min-height: 190px;
+      resize: vertical;
+      line-height: 1.6;
+    }
+
+    textarea.compact {
+      min-height: 120px;
+    }
+
+    textarea[readonly] {
+      background: rgba(248, 250, 255, 0.78);
+    }
+
+    /* Soft Dreamscape Microphone with dual pulse & sound-wave rings */
+    .mic-area {
+      display: flex;
+      align-items: center;
+      gap: 16px;
+      padding: 14px 16px;
+      border-radius: 18px;
+      background: linear-gradient(135deg, rgba(204, 230, 255, 0.55), rgba(228, 220, 255, 0.55));
+      border: 1.5px solid rgba(255, 255, 255, 0.88);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.8);
+    }
+
+    .mic-btn {
+      position: relative;
+      width: 60px;
+      height: 60px;
+      flex-shrink: 0;
+      border: 1.5px solid rgba(255, 255, 255, 0.6);
+      border-radius: 50%;
+      background: linear-gradient(135deg, #6b8cff 0%, #8f7cf6 100%);
+      color: #ffffff;
+      cursor: pointer;
+      display: grid;
+      place-items: center;
+      box-shadow:
+        0 10px 22px rgba(107, 140, 255, 0.34),
+        0 0 18px rgba(196, 181, 253, 0.45);
+      transition: transform 0.22s ease, box-shadow 0.22s ease, background 0.22s ease;
+    }
+
+    .mic-btn:hover {
+      transform: scale(1.06);
+      box-shadow:
+        0 12px 26px rgba(107, 140, 255, 0.42),
+        0 0 24px rgba(196, 181, 253, 0.65);
+    }
+
+    .mic-btn:active {
+      transform: scale(0.96);
+    }
+
+    .mic-btn svg {
+      position: relative;
+      z-index: 2;
+      width: 24px;
+      height: 24px;
+      fill: currentColor;
+    }
+
+    .mic-btn.listening {
+      background: linear-gradient(135deg, #f07b78 0%, #f39a78 100%);
+      box-shadow:
+        0 10px 26px rgba(240, 123, 120, 0.42),
+        0 0 22px rgba(255, 190, 170, 0.75);
+      animation: micBreathe 1.4s ease-in-out infinite;
+    }
+
+    .mic-btn.listening::before,
+    .mic-btn.listening::after {
+      content: "";
+      position: absolute;
+      inset: -2px;
+      border-radius: 50%;
+      border: 2.5px solid rgba(240, 123, 120, 0.65);
+      pointer-events: none;
+      animation: micSoundWave 1.6s cubic-bezier(0.2, 0.7, 0.4, 1) infinite;
+    }
+
+    .mic-btn.listening::after {
+      border-color: rgba(167, 139, 250, 0.6);
+      animation-delay: 0.8s;
+    }
+
+    .mic-label {
+      font-size: 0.95rem;
+      font-weight: 650;
+      color: #37437a;
+    }
+
+    .mic-hint {
+      font-size: 0.82rem;
+      color: var(--muted);
+      margin-top: 2px;
+    }
+
+    /* Pastel mint speech output box */
+    .audio-box {
+      padding: 14px 16px;
+      border-radius: 18px;
+      background: linear-gradient(135deg, rgba(197, 242, 223, 0.55), rgba(204, 230, 255, 0.45));
+      border: 1.5px solid rgba(255, 255, 255, 0.88);
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .audio-box audio {
+      width: 100%;
+      height: 40px;
+      border-radius: 10px;
+    }
+
+    .small-btn {
+      align-self: flex-start;
+      padding: 8px 16px;
+      border-radius: 12px;
+      border: 1px solid rgba(196, 206, 232, 0.9);
+      background: rgba(255, 255, 255, 0.9);
+      color: var(--ink);
+      font-size: 0.84rem;
+      font-weight: 650;
+      cursor: pointer;
+      box-shadow: 0 4px 12px rgba(79, 93, 140, 0.08);
+      transition: background-color 0.2s ease, transform 0.2s ease, box-shadow 0.2s ease;
+    }
+
+    .small-btn:hover:not(:disabled) {
+      background: #ffffff;
+      transform: translateY(-2px);
+      box-shadow: 0 8px 18px rgba(79, 93, 140, 0.14);
+    }
+
+    .small-btn:disabled {
+      opacity: 0.55;
+      cursor: not-allowed;
+    }
+
+    /* Translate button centered below both panels */
+    .action-bar {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 14px;
+      margin-top: 26px;
+      padding-top: 22px;
+      border-top: 1px solid rgba(196, 206, 232, 0.55);
+      flex-wrap: wrap;
+    }
+
+    .translate-btn {
+      position: relative;
+      overflow: hidden;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      min-width: 220px;
+      padding: 15px 36px;
+      border: 1px solid rgba(255, 255, 255, 0.45);
+      border-radius: 18px;
+      background: linear-gradient(135deg, #6b8cff 0%, #8b7af0 50%, #4db8a9 100%);
+      background-size: 200% 200%;
+      color: #ffffff;
+      font-size: 1.05rem;
+      font-weight: 700;
+      letter-spacing: 0.02em;
+      cursor: pointer;
+      box-shadow:
+        0 12px 26px rgba(107, 140, 255, 0.28),
+        0 0 18px rgba(167, 243, 208, 0.35);
+      transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.24s ease, background-position 0.4s ease;
+    }
+
+    .translate-btn:hover:not(:disabled) {
+      transform: translateY(-3px);
+      background-position: 100% 50%;
+      box-shadow:
+        0 16px 32px rgba(77, 184, 169, 0.32),
+        0 0 24px rgba(196, 181, 253, 0.55);
+    }
+
+    .translate-btn:active:not(:disabled) {
+      transform: translateY(0) scale(0.985);
+    }
+
+    .translate-btn:disabled {
+      opacity: 0.78;
+      cursor: wait;
+    }
+
+    .clear-btn {
+      padding: 14px 24px;
+      border-radius: 16px;
+      border: 1.5px solid rgba(196, 206, 232, 0.9);
+      background: rgba(255, 255, 255, 0.8);
+      color: var(--muted);
+      font-size: 0.96rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background-color 0.2s ease, color 0.2s ease, transform 0.2s ease;
+    }
+
+    .clear-btn:hover {
+      background: #ffffff;
+      color: var(--ink);
+      transform: translateY(-2px);
+    }
+
+    .spinner {
+      display: none;
+      width: 18px;
+      height: 18px;
+      border: 2.5px solid rgba(255, 255, 255, 0.35);
+      border-top-color: #ffffff;
+      border-right-color: rgba(255, 255, 255, 0.85);
+      border-radius: 50%;
+      animation: spin 0.75s linear infinite;
+    }
+
+    .translate-btn.loading .spinner {
+      display: inline-block;
+    }
+
+    .status {
+      min-height: 24px;
+      margin-top: 16px;
+      text-align: center;
+      font-size: 0.93rem;
+      font-weight: 600;
+      color: #1f7a6c;
+    }
+
+    .status.error {
+      color: #c24141;
+    }
+
+    @keyframes dreamFlow {
+      0%, 100% {
+        background-position: 0% 50%;
+      }
+      50% {
+        background-position: 100% 50%;
+      }
+    }
+
+    @keyframes floatOrbA {
+      0% {
+        transform: translate(0, 0) scale(1);
+      }
+      100% {
+        transform: translate(45px, 35px) scale(1.12);
+      }
+    }
+
+    @keyframes floatOrbB {
+      0% {
+        transform: translate(0, 0) scale(1);
+      }
+      100% {
+        transform: translate(-50px, -35px) scale(1.1);
+      }
+    }
+
+    @keyframes glassEntrance {
+      from {
+        opacity: 0;
+        transform: translateY(18px) scale(0.98);
+      }
+      to {
+        opacity: 1;
+        transform: translateY(0) scale(1);
+      }
+    }
+
+    @keyframes micBreathe {
+      0%, 100% {
+        transform: scale(1);
+      }
+      50% {
+        transform: scale(1.06);
+      }
+    }
+
+    @keyframes micSoundWave {
+      0% {
+        transform: scale(1);
+        opacity: 0.85;
+      }
+      100% {
+        transform: scale(1.8);
+        opacity: 0;
+      }
+    }
+
+    @keyframes spin {
+      to {
+        transform: rotate(360deg);
+      }
+    }
+
+    /* Responsive layout */
+    @media (max-width: 780px) {
+      .heading-group {
+        text-align: left;
+      }
+
+      .workspace-card {
+        padding: 20px;
+        border-radius: 22px;
+      }
+
+      .panel {
+        padding: 14px;
+        border-radius: 18px;
+      }
+
+      .split-panels {
+        grid-template-columns: 1fr;
+        gap: 16px;
+      }
+
+      .divider {
+        flex-direction: row;
+        padding: 2px 0;
+      }
+
+      .divider::before,
+      .divider::after {
+        width: auto;
+        height: 2px;
+      }
+
+      textarea {
+        min-height: 140px;
+      }
+
+      .translate-btn {
+        width: 100%;
+      }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      body,
+      body::before,
+      body::after,
+      .container,
+      .mic-btn.listening,
+      .mic-btn.listening::before,
+      .mic-btn.listening::after,
+      .spinner {
+        animation: none;
+      }
+      .back-link,
+      .panel,
+      .swap-btn,
+      select,
+      textarea,
+      .mic-btn,
+      .small-btn,
+      .translate-btn,
+      .clear-btn {
+        transition: none;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header class="top-bar">
+      <a href="{{ url_for('home') }}" id="backHomeLink" class="back-link">← Home</a>
+      <div class="heading-group">
+        <h1 class="page-title">{{ mode.title }}</h1>
+        <p class="page-subtitle">{{ mode.description }}</p>
+      </div>
+    </header>
+
+    <main class="workspace-card">
+      <div class="split-panels">
+        <!-- LEFT SIDE: INPUT -->
+        <section class="panel input-panel" aria-label="Input panel">
+          <div class="panel-header">
+            <span class="panel-tag">Input</span>
+          </div>
+
+          <div class="field">
+            <label for="sourceLang">{{ mode.source_label }}</label>
+            <select id="sourceLang">
+              {% for name, info in languages.items() %}
+                <option value="{{ name }}" data-speech="{{ info.speech }}" {% if name == 'English' %}selected{% endif %}>
+                  {{ name }}
+                </option>
+              {% endfor %}
+            </select>
+          </div>
+
+          {% if mode.input_type == 'speech' %}
+            <div class="mic-area">
+              <button type="button" id="micBtn" class="mic-btn" aria-label="Start microphone">
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M12 14a3 3 0 0 0 3-3V6a3 3 0 0 0-6 0v5a3 3 0 0 0 3 3zm5-3a1 1 0 1 0-2 0 3 3 0 0 1-6 0 1 1 0 1 0-2 0 5 5 0 0 0 4 4.9V19H8a1 1 0 1 0 0 2h8a1 1 0 1 0 0-2h-3v-3.1A5 5 0 0 0 17 11z"/>
+                </svg>
+              </button>
+              <div>
+                <div id="micLabel" class="mic-label">Tap microphone to speak</div>
+                <div class="mic-hint">Your recognized words appear below.</div>
+              </div>
+            </div>
+            <textarea id="inputText" class="compact" placeholder="Your spoken words will appear here..."></textarea>
+          {% else %}
+            <textarea id="inputText" placeholder="Type your text here..."></textarea>
+          {% endif %}
+        </section>
+
+        <!-- VERTICAL DIVIDING LINE BETWEEN INPUT AND OUTPUT -->
+        <div class="divider" aria-hidden="false">
+          <button type="button" id="swapBtn" class="swap-btn" title="Swap languages" aria-label="Swap languages">⇄</button>
+        </div>
+
+        <!-- RIGHT SIDE: OUTPUT -->
+        <section class="panel output-panel" aria-label="Output panel">
+          <div class="panel-header">
+            <span class="panel-tag">Output</span>
+            {% if mode.output_type == 'text' %}
+              <button type="button" id="copyBtn" class="small-btn">Copy</button>
+            {% endif %}
+          </div>
+
+          <div class="field">
+            <label for="targetLang">{{ mode.target_label }}</label>
+            <select id="targetLang">
+              {% for name, info in languages.items() %}
+                <option value="{{ name }}" data-speech="{{ info.speech }}" {% if name == 'Telugu' %}selected{% endif %}>
+                  {{ name }}
+                </option>
+              {% endfor %}
+            </select>
+          </div>
+
+          {% if mode.output_type == 'speech' %}
+            <textarea id="outputText" class="compact" readonly placeholder="Translation will appear here..."></textarea>
+            <div class="audio-box">
+              <audio id="audioPlayer" controls></audio>
+              <button type="button" id="playBtn" class="small-btn">Play Voice</button>
+            </div>
+          {% else %}
+            <textarea id="outputText" readonly placeholder="Translation will appear here..."></textarea>
+          {% endif %}
+        </section>
+      </div>
+
+      <!-- TRANSLATE BUTTON BELOW BOTH PANELS -->
+      <div class="action-bar">
+        <button type="button" id="translateBtn" class="translate-btn">
+          <span class="spinner" aria-hidden="true"></span>
+          <span id="translateBtnText">Translate</span>
+        </button>
+        <button type="button" id="clearBtn" class="clear-btn">Clear</button>
+      </div>
+
+      <p id="statusMsg" class="status" role="status" aria-live="polite"></p>
+    </main>
+  </div>
+
+  <script>
+    const MODE_KEY = {{ mode_key | tojson }};
+    const INPUT_TYPE = {{ mode.input_type | tojson }};
+    const OUTPUT_TYPE = {{ mode.output_type | tojson }};
+
+    const backHomeLink = document.getElementById("backHomeLink");
+    const sourceLang = document.getElementById("sourceLang");
+    const targetLang = document.getElementById("targetLang");
+    const swapBtn = document.getElementById("swapBtn");
+    const inputText = document.getElementById("inputText");
+    const outputText = document.getElementById("outputText");
+    const translateBtn = document.getElementById("translateBtn");
+    const translateBtnText = document.getElementById("translateBtnText");
+    const clearBtn = document.getElementById("clearBtn");
+    const statusMsg = document.getElementById("statusMsg");
+
+    // Mode-specific optional elements
+    const micBtn = document.getElementById("micBtn");
+    const micLabel = document.getElementById("micLabel");
+    const audioPlayer = document.getElementById("audioPlayer");
+    const playBtn = document.getElementById("playBtn");
+    const copyBtn = document.getElementById("copyBtn");
+
+    let currentAudioUrl = null;
+    let recognition = null;
+    let isListening = false;
+
+    function setStatus(message, isError = false) {
+      statusMsg.textContent = message;
+      statusMsg.classList.toggle("error", isError);
+    }
+
+    function setLoading(loading, buttonLabel = "Translate") {
+      translateBtn.disabled = loading;
+      translateBtn.classList.toggle("loading", loading);
+      translateBtnText.textContent = loading ? buttonLabel : "Translate";
+    }
+
+    function resetAudioPlayer() {
+      if (!audioPlayer) return;
+      audioPlayer.pause();
+      audioPlayer.removeAttribute("src");
+      if (typeof audioPlayer.load === "function") {
+        audioPlayer.load();
+      }
+      if (currentAudioUrl) {
+        URL.revokeObjectURL(currentAudioUrl);
+        currentAudioUrl = null;
+      }
+    }
+
+    async function parseJsonSafely(res) {
+      const contentType = res.headers.get("content-type") || "";
+      if (contentType.includes("application/json")) {
+        return await res.json();
+      }
+      const text = await res.text();
+      return { error: text || `Server returned status ${res.status}.` };
+    }
+
+    async function handleSpeak(textToSpeak, languageName) {
+      if (!audioPlayer) return false;
+      const text = (textToSpeak || "").trim();
+      const speakLang = languageName || targetLang.value;
+
+      if (!text) {
+        setStatus("Translate some text first to play the voice.", true);
+        return false;
+      }
+
+      resetAudioPlayer();
+      setLoading(true, "Creating voice...");
+      if (playBtn) playBtn.disabled = true;
+      setStatus(`Generating ${speakLang} voice...`);
+
+      try {
+        const res = await fetch("/speak", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ text, language: speakLang }),
+        });
+
+        if (!res.ok) {
+          const errData = await parseJsonSafely(res);
+          throw new Error(errData.error || "Could not create voice audio.");
+        }
+
+        const blob = await res.blob();
+        if (!blob || blob.size === 0) {
+          throw new Error("Voice audio came back empty. Please try again.");
+        }
+
+        currentAudioUrl = URL.createObjectURL(blob);
+        audioPlayer.src = currentAudioUrl;
+
+        try {
+          await audioPlayer.play();
+          setStatus(`Playing ${speakLang} voice.`);
+        } catch (_autoplayErr) {
+          setStatus(`${speakLang} voice is ready! Click Play Voice to listen.`);
+        }
+        return true;
+      } catch (err) {
+        setStatus(err.message, true);
+        return false;
+      } finally {
+        if (playBtn) playBtn.disabled = false;
+        setLoading(false);
+      }
+    }
+
+    async function handleTranslate(options = {}) {
+      const text = (options.text !== undefined ? options.text : inputText.value).trim();
+      const source = options.source || sourceLang.value;
+      const target = options.target || targetLang.value;
+
+      if (!text) {
+        const msg = INPUT_TYPE === "speech"
+          ? "Please tap the microphone and speak first."
+          : "Please enter some text first.";
+        setStatus(msg, true);
+        return false;
+      }
+
+      setLoading(true, "Translating...");
+      setStatus(`Translating ${source} → ${target}...`);
+
+      try {
+        const res = await fetch("/translate", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ text, source, target }),
+        });
+        const data = await parseJsonSafely(res);
+        if (!res.ok) throw new Error(data.error || "Translation failed.");
+
+        const translatedText = (data.translated_text || "").trim();
+        if (!translatedText) {
+          throw new Error("Translation returned empty text. Please try again.");
+        }
+
+        outputText.value = translatedText;
+
+        if (data.warning) {
+          setStatus(data.warning, true);
+        } else {
+          setStatus(`Translated from ${source} to ${target}.`);
+        }
+
+        if (OUTPUT_TYPE === "speech") {
+          await handleSpeak(translatedText, target);
+        }
+        return true;
+      } catch (err) {
+        setStatus(err.message, true);
+        return false;
+      } finally {
+        setLoading(false);
+      }
+    }
+
+    function handleMicrophone() {
+      const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+      if (!SpeechRecognition) {
+        setStatus("Speech recognition is not supported in this browser. Please use Chrome or Edge.", true);
+        return;
+      }
+
+      if (isListening && recognition) {
+        recognition.stop();
+        return;
+      }
+
+      const sessionSource = sourceLang.value;
+      const sessionTarget = targetLang.value;
+      const sessionLocale = sourceLang.options[sourceLang.selectedIndex].dataset.speech || "en-IN";
+
+      // Clear previous output and audio so stale results never show
+      outputText.value = "";
+      resetAudioPlayer();
+
+      recognition = new SpeechRecognition();
+      recognition.lang = sessionLocale;
+      recognition.interimResults = false;
+
+      recognition.onstart = () => {
+        isListening = true;
+        micBtn.classList.add("listening");
+        micBtn.setAttribute("aria-label", "Stop microphone");
+        if (micLabel) micLabel.textContent = `Listening in ${sessionSource}...`;
+        setStatus(`Listening in ${sessionSource}. Speak clearly now.`);
+      };
+
+      recognition.onresult = async (event) => {
+        const transcript = (event.results[0][0].transcript || "").trim();
+        inputText.value = transcript;
+
+        if (!transcript) {
+          setStatus("No clear speech was detected. Please try again.", true);
+          return;
+        }
+
+        // Automatically translate after recognizing speech (both Speech → Text and Speech → Speech)
+        await handleTranslate({
+          text: transcript,
+          source: sessionSource,
+          target: sessionTarget,
+        });
+      };
+
+      recognition.onerror = (event) => {
+        const friendly = event.error === "not-allowed"
+          ? "Microphone permission was denied. Please allow microphone access."
+          : event.error === "no-speech"
+            ? "No speech was heard. Please tap the microphone and try again."
+            : `Microphone error: ${event.error}`;
+        setStatus(friendly, true);
+      };
+
+      recognition.onend = () => {
+        isListening = false;
+        micBtn.classList.remove("listening");
+        micBtn.setAttribute("aria-label", "Start microphone");
+        if (micLabel) micLabel.textContent = "Tap microphone to speak";
+      };
+
+      try {
+        recognition.start();
+      } catch (err) {
+        setStatus(`Could not start microphone: ${err.message}`, true);
+      }
+    }
+
+    swapBtn.addEventListener("click", () => {
+      [sourceLang.value, targetLang.value] = [targetLang.value, sourceLang.value];
+      [inputText.value, outputText.value] = [outputText.value, inputText.value];
+      resetAudioPlayer();
+      setStatus(`Languages swapped: ${sourceLang.value} → ${targetLang.value}.`);
+    });
+
+    translateBtn.addEventListener("click", () => handleTranslate());
+
+    if (micBtn) {
+      micBtn.addEventListener("click", handleMicrophone);
+    }
+
+    if (playBtn) {
+      playBtn.addEventListener("click", () => handleSpeak(outputText.value, targetLang.value));
+    }
+
+    if (copyBtn) {
+      copyBtn.addEventListener("click", async () => {
+        const text = outputText.value.trim();
+        if (!text) {
+          setStatus("Nothing to copy yet.", true);
+          return;
+        }
+        try {
+          await navigator.clipboard.writeText(text);
+          setStatus("Translation copied!");
+        } catch (_err) {
+          outputText.select();
+          document.execCommand("copy");
+          setStatus("Translation copied!");
+        }
+      });
+    }
+
+    clearBtn.addEventListener("click", () => {
+      inputText.value = "";
+      outputText.value = "";
+      resetAudioPlayer();
+      setStatus("");
+    });
+
+    // Smooth fade transition back to Home page
+    backHomeLink.addEventListener("click", (event) => {
+      if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+      event.preventDefault();
+      const url = backHomeLink.href;
+      document.body.classList.add("leaving");
+      setTimeout(() => {
+        window.location.href = url;
+      }, 160);
+    });
+  </script>
+</body>
+</html>
