@@ -4,7 +4,8 @@ AI-Based Language Translator (Flask App)
 Features:
 - GoogleTranslator with thread-safe TTL/LRU caching
 - Per-client rate limiting and automatic 60-second cooldown for GoogleTranslator
-- Automatic MyMemoryTranslator fallback when Google is rate-limited or unavailable
+- Automatic MyMemoryTranslator fallback (with cooldown on rate limits)
+- Automatic LibreTranslate fallback across free community-hosted servers
 - Paragraph-preserving text chunking for long inputs
 - Structured error handling across translation and speech endpoints
 
@@ -17,9 +18,12 @@ How to run:
 from collections import OrderedDict, deque
 from io import BytesIO
 import logging
+import os
 import re
 import threading
 import time
+
+import requests
 
 from deep_translator import GoogleTranslator, MyMemoryTranslator
 from deep_translator.exceptions import (
@@ -102,6 +106,7 @@ MODES = {
 # ------------------------------------------------------------------
 GOOGLE_MAX_CHARS = 4500       # Safe margin below GoogleTranslator's 5000-char limit
 MYMEMORY_MAX_CHARS = 450      # Safe margin below MyMemoryTranslator's 500-char limit
+LIBRETRANSLATE_MAX_CHARS = 1500
 MAX_INPUT_CHARS = 25000       # Prevent excessively large payloads
 
 CACHE_MAX_SIZE = 256
@@ -111,15 +116,39 @@ RATE_LIMIT_MAX_REQUESTS = 15  # Max uncached translate requests per client per w
 RATE_LIMIT_WINDOW_SECONDS = 60
 GOOGLE_MIN_INTERVAL_SECONDS = 0.25  # Gentle pacing between Google requests
 GOOGLE_COOLDOWN_SECONDS = 60        # Pause Google calls after a rate-limit error
+MYMEMORY_COOLDOWN_SECONDS = 60      # Pause MyMemory calls after a rate-limit error
+
+LIBRETRANSLATE_TIMEOUT = (3.0, 6.0)  # (connect, read) seconds per server
+LIBRETRANSLATE_LANG_CACHE_TTL = 3600
+LIBRETRANSLATE_RATE_COOLDOWN_SECONDS = 60
+LIBRETRANSLATE_FAIL_COOLDOWN_SECONDS = 120
+DEFAULT_LIBRETRANSLATE_SERVERS = (
+    "https://translate.fedilab.app",
+    "https://translate.cutie.dating",
+    "https://translate.terraprint.co",
+    "https://lt.psf.lt",
+    "https://trans.zillyhuhn.com",
+)
+LIBRETRANSLATE_SERVERS = tuple(
+    s.strip().rstrip("/")
+    for s in os.environ.get(
+        "LIBRETRANSLATE_SERVERS",
+        ",".join(DEFAULT_LIBRETRANSLATE_SERVERS),
+    ).split(",")
+    if s.strip()
+)
 
 # ------------------------------------------------------------------
-# THREAD-SAFE STATE (CACHE, RATE LIMITER, GOOGLE COOLDOWN)
+# THREAD-SAFE STATE (CACHE, RATE LIMITER, PROVIDER COOLDOWNS)
 # ------------------------------------------------------------------
 _state_lock = threading.Lock()
 _translation_cache: OrderedDict[tuple[str, str, str], dict] = OrderedDict()
 _request_history: dict[str, deque[float]] = {}
 _google_cooldown_until: float = 0.0
+_mymemory_cooldown_until: float = 0.0
 _last_google_request_at: float = 0.0
+_libre_server_cooldowns: dict[str, float] = {}
+_libre_languages_cache: dict[str, tuple[float, dict[str, set[str] | None]]] = {}
 
 
 class TranslationServiceError(Exception):
@@ -205,6 +234,44 @@ def _trigger_google_cooldown() -> None:
     logger.warning(
         "GoogleTranslator rate limit hit. Entering %s-second cooldown; falling back to MyMemoryTranslator.",
         GOOGLE_COOLDOWN_SECONDS,
+    )
+
+
+def _mymemory_cooldown_remaining() -> int:
+    """Return remaining seconds of the MyMemoryTranslator cooldown, or 0 if ready."""
+    with _state_lock:
+        remaining = _mymemory_cooldown_until - time.monotonic()
+        return max(0, int(remaining) + (1 if remaining % 1 > 0 else 0))
+
+
+def _trigger_mymemory_cooldown() -> None:
+    """Disable MyMemoryTranslator calls for MYMEMORY_COOLDOWN_SECONDS."""
+    global _mymemory_cooldown_until
+    with _state_lock:
+        _mymemory_cooldown_until = time.monotonic() + MYMEMORY_COOLDOWN_SECONDS
+    logger.warning(
+        "MyMemoryTranslator rate limit hit. Entering %s-second cooldown; falling back to LibreTranslate.",
+        MYMEMORY_COOLDOWN_SECONDS,
+    )
+
+
+def _libre_cooldown_remaining(server_url: str) -> int:
+    """Return remaining cooldown seconds for a LibreTranslate server, or 0 if ready."""
+    with _state_lock:
+        until = _libre_server_cooldowns.get(server_url, 0.0)
+        remaining = until - time.monotonic()
+        return max(0, int(remaining) + (1 if remaining % 1 > 0 else 0))
+
+
+def _trigger_libre_cooldown(server_url: str, seconds: int, reason: str) -> None:
+    """Temporarily skip a failed or rate-limited LibreTranslate server."""
+    with _state_lock:
+        _libre_server_cooldowns[server_url] = time.monotonic() + seconds
+    logger.warning(
+        "LibreTranslate server %s paused for %ss (%s).",
+        server_url,
+        seconds,
+        reason,
     )
 
 
@@ -349,13 +416,138 @@ def _translate_chunk_mymemory(chunk: str, source_name: str, target_name: str) ->
     return " ".join(translated_parts)
 
 
+def _get_libre_supported_languages(server_url: str) -> dict[str, set[str] | None]:
+    """Fetch and cache supported language codes (and targets) for a LibreTranslate server."""
+    now = time.monotonic()
+    with _state_lock:
+        cached = _libre_languages_cache.get(server_url)
+        if cached is not None and now < cached[0]:
+            return cached[1]
+
+    resp = requests.get(f"{server_url}/languages", timeout=LIBRETRANSLATE_TIMEOUT)
+    if resp.status_code == 429:
+        raise TooManyRequests()
+    resp.raise_for_status()
+    data = resp.json()
+    if not isinstance(data, list):
+        raise ValueError("Unexpected /languages response from LibreTranslate.")
+
+    supported: dict[str, set[str] | None] = {}
+    for item in data:
+        if not isinstance(item, dict) or not item.get("code"):
+            continue
+        code = str(item["code"]).lower()
+        targets = item.get("targets")
+        supported[code] = {str(t).lower() for t in targets} if isinstance(targets, list) else None
+
+    with _state_lock:
+        _libre_languages_cache[server_url] = (time.monotonic() + LIBRETRANSLATE_LANG_CACHE_TTL, supported)
+    return supported
+
+
+def _libre_supports_pair(server_url: str, source_code: str, target_code: str) -> bool:
+    """Check whether a LibreTranslate server supports the requested language pair."""
+    supported = _get_libre_supported_languages(server_url)
+    target_l = target_code.lower()
+    if target_l not in supported:
+        return False
+
+    if source_code == "auto":
+        # Allow auto-detect if any supported language can translate to target_l
+        return any(targets is None or target_l in targets for targets in supported.values())
+
+    source_l = source_code.lower()
+    if source_l not in supported:
+        return False
+
+    targets = supported[source_l]
+    return targets is None or target_l in targets
+
+
+def _translate_chunk_libretranslate(chunk: str, source_code: str, target_code: str) -> str:
+    """Translate a chunk using free community-hosted LibreTranslate servers.
+
+    Skips servers on cooldown, checks language pair support, and pauses failed
+    or rate-limited servers so they are not called repeatedly.
+    """
+    sub_chunks = split_text_into_chunks(chunk, LIBRETRANSLATE_MAX_CHARS)
+    last_rate_limit = False
+    last_error: Exception | None = None
+
+    for server_url in LIBRETRANSLATE_SERVERS:
+        if _libre_cooldown_remaining(server_url) > 0:
+            continue
+
+        try:
+            if not _libre_supports_pair(server_url, source_code, target_code):
+                logger.info(
+                    "Skipping LibreTranslate %s: pair %s -> %s not supported.",
+                    server_url,
+                    source_code,
+                    target_code,
+                )
+                continue
+
+            translated_parts: list[str] = []
+            for sub_chunk in sub_chunks:
+                resp = requests.post(
+                    f"{server_url}/translate",
+                    json={
+                        "q": sub_chunk,
+                        "source": source_code,
+                        "target": target_code,
+                        "format": "text",
+                    },
+                    headers={"Accept": "application/json"},
+                    timeout=LIBRETRANSLATE_TIMEOUT,
+                )
+                if resp.status_code == 429:
+                    last_rate_limit = True
+                    _trigger_libre_cooldown(server_url, LIBRETRANSLATE_RATE_COOLDOWN_SECONDS, "HTTP 429 rate-limited")
+                    raise TooManyRequests()
+                if resp.status_code in (401, 403):
+                    _trigger_libre_cooldown(server_url, LIBRETRANSLATE_FAIL_COOLDOWN_SECONDS, f"HTTP {resp.status_code} API key required")
+                    raise PermissionError(f"API key required ({resp.status_code})")
+                if resp.status_code >= 500:
+                    _trigger_libre_cooldown(server_url, LIBRETRANSLATE_FAIL_COOLDOWN_SECONDS, f"HTTP {resp.status_code}")
+                    raise ServerException(f"LibreTranslate server error {resp.status_code}")
+                resp.raise_for_status()
+
+                payload = resp.json()
+                translated_piece = (payload.get("translatedText") or "").strip() if isinstance(payload, dict) else ""
+                if not translated_piece:
+                    raise TranslationNotFound("LibreTranslate returned an empty translation.")
+                translated_parts.append(translated_piece)
+
+            return " ".join(translated_parts)
+        except TooManyRequests as exc:
+            last_rate_limit = True
+            last_error = exc
+        except requests.Timeout as exc:
+            last_error = exc
+            _trigger_libre_cooldown(server_url, LIBRETRANSLATE_FAIL_COOLDOWN_SECONDS, "timeout")
+        except requests.RequestException as exc:
+            last_error = exc
+            _trigger_libre_cooldown(server_url, LIBRETRANSLATE_FAIL_COOLDOWN_SECONDS, f"request error: {exc}")
+        except Exception as exc:
+            last_error = exc
+            if _libre_cooldown_remaining(server_url) == 0:
+                _trigger_libre_cooldown(server_url, LIBRETRANSLATE_FAIL_COOLDOWN_SECONDS, str(exc))
+
+    if last_rate_limit and not isinstance(last_error, requests.RequestException):
+        raise TooManyRequests()
+    if last_error is not None:
+        raise last_error
+    raise ServerException("No available LibreTranslate server supports this language pair.")
+
+
 def _translate_chunk_with_fallback(
     chunk: str,
     source_name: str,
     target_name: str,
     google_source_override: str | None = None,
 ) -> tuple[str, str, bool]:
-    """Translate one chunk using cache, GoogleTranslator, then MyMemoryTranslator.
+    """Translate one chunk using cache, GoogleTranslator, MyMemoryTranslator, then LibreTranslate.
 
     Returns (translated_text, provider, from_cache).
     """
@@ -396,46 +588,94 @@ def _translate_chunk_with_fallback(
     else:
         logger.info("GoogleTranslator in cooldown (%ss left); using MyMemoryTranslator.", cooldown)
 
-    # Automatic fallback to MyMemoryTranslator (skip if script mismatch requires auto-detect)
+    # Tier 2: Automatic fallback to MyMemoryTranslator
     fallback_source_name = source_name
     if google_source_override == "auto":
         detected = _detect_dominant_script(chunk)
         if detected in _CODE_TO_LANG_NAME and detected != target_code:
             fallback_source_name = _CODE_TO_LANG_NAME[detected]
+
+    mymemory_error: Exception | None = None
+    mymemory_cooldown = _mymemory_cooldown_remaining()
+    if mymemory_cooldown == 0:
+        try:
+            translated = _translate_chunk_mymemory(chunk, fallback_source_name, target_name)
+            translated_script = _detect_dominant_script(translated)
+            if translated_script is not None and translated_script == target_code:
+                _cache_set(effective_google_source, target_code, chunk, translated, "mymemory")
+            else:
+                logger.warning(
+                    "Skipping cache: MyMemory result script '%s' did not match target '%s'.",
+                    translated_script,
+                    target_code,
+                )
+            return translated, "mymemory", False
+        except LanguageNotSupportedException as exc:
+            mymemory_error = exc
+            logger.warning("MyMemoryTranslator does not support pair (%s); trying LibreTranslate.", exc)
+        except Exception as exc:
+            mymemory_error = exc
+            if _is_rate_limit_error(exc):
+                _trigger_mymemory_cooldown()
+            else:
+                logger.warning("MyMemoryTranslator failed (%s); falling back to LibreTranslate.", exc)
+    else:
+        logger.info("MyMemoryTranslator in cooldown (%ss left); using LibreTranslate.", mymemory_cooldown)
+
+    # Tier 3: Automatic fallback to free community-hosted LibreTranslate servers
+    libre_source_code = (
+        LANGUAGES[fallback_source_name]["code"]
+        if fallback_source_name in LANGUAGES
+        else effective_google_source
+    )
     try:
-        translated = _translate_chunk_mymemory(chunk, fallback_source_name, target_name)
+        translated = _translate_chunk_libretranslate(chunk, libre_source_code, target_code)
         translated_script = _detect_dominant_script(translated)
         if translated_script is not None and translated_script == target_code:
-            _cache_set(effective_google_source, target_code, chunk, translated, "mymemory")
+            _cache_set(effective_google_source, target_code, chunk, translated, "libretranslate")
         else:
             logger.warning(
-                "Skipping cache: MyMemory result script '%s' did not match target '%s'.",
+                "Skipping cache: LibreTranslate result script '%s' did not match target '%s'.",
                 translated_script,
                 target_code,
             )
-        return translated, "mymemory", False
-    except LanguageNotSupportedException as exc:
-        raise TranslationServiceError(f"Fallback translator does not support this language: {exc}", status_code=400) from exc
-    except Exception as fallback_exc:
-        logger.error("MyMemoryTranslator fallback failed: %s", fallback_exc)
-        if _is_rate_limit_error(fallback_exc) or (google_error and _is_rate_limit_error(google_error)) or cooldown > 0:
-            retry_after = _google_cooldown_remaining() or GOOGLE_COOLDOWN_SECONDS
+        return translated, "libretranslate", False
+    except Exception as libre_exc:
+        logger.error("LibreTranslate fallback failed: %s", libre_exc)
+        any_rate_limit = (
+            _is_rate_limit_error(libre_exc)
+            or (mymemory_error and _is_rate_limit_error(mymemory_error))
+            or (google_error and _is_rate_limit_error(google_error))
+            or cooldown > 0
+            or mymemory_cooldown > 0
+        )
+        if any_rate_limit:
+            retry_after = max(
+                1,
+                min(
+                    x
+                    for x in (
+                        _google_cooldown_remaining() or GOOGLE_COOLDOWN_SECONDS,
+                        _mymemory_cooldown_remaining() or MYMEMORY_COOLDOWN_SECONDS,
+                    )
+                ),
+            )
             raise TranslationServiceError(
-                f"Translation services are temporarily rate-limited. Please wait {retry_after} seconds and try again.",
+                f"All translation providers are temporarily rate-limited or busy. Please wait {retry_after} seconds and try again.",
                 status_code=429,
                 retry_after=retry_after,
-            ) from fallback_exc
-        if isinstance(fallback_exc, (RequestError, ServerException)) or isinstance(
-            google_error, (RequestError, ServerException)
-        ):
+            ) from libre_exc
+        if isinstance(libre_exc, (RequestError, ServerException, requests.RequestException)) or isinstance(
+            mymemory_error, (RequestError, ServerException)
+        ) or isinstance(google_error, (RequestError, ServerException)):
             raise TranslationServiceError(
                 "Translation services are temporarily unavailable. Please try again shortly.",
                 status_code=503,
-            ) from fallback_exc
+            ) from libre_exc
         raise TranslationServiceError(
-            "Translation failed across both primary and fallback providers. Please try again.",
+            "Translation failed across all providers. Please try again.",
             status_code=502,
-        ) from fallback_exc
+        ) from libre_exc
 
 
 def translate_with_resilience(text: str, source_name: str, target_name: str) -> dict:
